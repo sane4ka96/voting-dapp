@@ -21,3 +21,14 @@ node_modules
 
 # cli
 dist
+
+# next.js / build
+.next/
+out/
+artifacts/
+cache/
+typechain-types/
+generated/
+deployments/
+.env
+.env.local

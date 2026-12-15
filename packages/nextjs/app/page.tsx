@@ -1,70 +1,99 @@
 "use client";
 
-import Link from "next/link";
+import { useState } from "react";
 import { Address } from "@scaffold-ui/components";
 import type { NextPage } from "next";
 import { useAccount } from "wagmi";
-import { BugAntIcon, MagnifyingGlassIcon } from "@heroicons/react/24/outline";
-import { useTargetNetwork } from "~~/hooks/scaffold-eth";
+import { useScaffoldReadContract, useScaffoldWriteContract, useTargetNetwork } from "~~/hooks/scaffold-eth";
 
 const Home: NextPage = () => {
-  const { address: connectedAddress } = useAccount();
+  const { address: connectedAddress, isConnected } = useAccount();
   const { targetNetwork } = useTargetNetwork();
+  const [status, setStatus] = useState<"idle" | "loading" | "success" | "error">("idle");
+  const [statusMsg, setStatusMsg] = useState("");
+
+  // Чтение счётчиков голосов
+  const { data: votes, refetch } = useScaffoldReadContract({
+    contractName: "SimpleVoting",
+    functionName: "getVotes",
+  });
+
+  // Запись голоса
+  const { writeContractAsync } = useScaffoldWriteContract({ contractName: "SimpleVoting" });
+
+  const votesFor = votes ? votes[0] : 0n;
+  const votesAgainst = votes ? votes[1] : 0n;
+
+  const handleVote = async (support: boolean) => {
+    setStatus("loading");
+    setStatusMsg(support ? "Голосуем ЗА..." : "Голосуем ПРОТИВ...");
+    try {
+      await writeContractAsync({
+        functionName: "vote",
+        args: [support],
+      });
+      setStatus("success");
+      setStatusMsg(support ? "Голос ЗА учтён ✅" : "Голос ПРОТИВ учтён ✅");
+      await refetch();
+    } catch (e: any) {
+      setStatus("error");
+      setStatusMsg(e?.shortMessage || e?.message || "Ошибка транзакции");
+    }
+  };
 
   return (
-    <div className="flex items-center flex-col grow pt-10">
-      <div className="px-5">
-        <h1 className="text-center">
-          <span className="block text-2xl mb-2">Welcome to</span>
-          <span className="block text-4xl font-bold">Scaffold-ETH 2</span>
-        </h1>
-        <div className="flex justify-center items-center space-x-2 flex-col">
-          <p className="my-2 font-medium">Connected Address:</p>
-          <Address address={connectedAddress} chain={targetNetwork} />
-        </div>
+    <div className="flex items-center flex-col grow pt-10 px-5">
+      <h1 className="text-4xl font-bold mb-2">🗳 Прозрачное голосование</h1>
+      <p className="text-lg mb-6">Один адрес — один голос. Без возможности повторного голосования.</p>
 
-        <p className="text-center text-lg">
-          Get started by editing{" "}
-          <code className="italic bg-base-300 text-base font-bold max-w-full break-words break-all inline-block">
-            packages/nextjs/app/page.tsx
-          </code>
-        </p>
-        <p className="text-center text-lg">
-          Edit your smart contract{" "}
-          <code className="italic bg-base-300 text-base font-bold max-w-full break-words break-all inline-block">
-            YourContract.sol
-          </code>{" "}
-          in{" "}
-          <code className="italic bg-base-300 text-base font-bold max-w-full break-words break-all inline-block">
-            packages/hardhat/contracts
-          </code>
-        </p>
+      <div className="mb-6">
+        <p className="font-medium">Подключённый адрес:</p>
+        <Address address={connectedAddress} chain={targetNetwork} />
       </div>
 
-      <div className="grow bg-base-300 w-full mt-16 px-8 py-12">
-        <div className="flex justify-center items-center gap-12 flex-col md:flex-row">
-          <div className="flex flex-col bg-base-100 border border-base-300 px-10 py-10 text-center items-center max-w-xs">
-            <BugAntIcon className="h-8 w-8" />
-            <p>
-              Tinker with your smart contract using the{" "}
-              <Link href="/debug" className="link">
-                Debug Contracts
-              </Link>{" "}
-              tab.
-            </p>
-          </div>
-          <div className="flex flex-col bg-base-100 border border-base-300 px-10 py-10 text-center items-center max-w-xs">
-            <MagnifyingGlassIcon className="h-8 w-8" />
-            <p>
-              Explore your local transactions with the{" "}
-              <Link href="/blockexplorer" className="link">
-                Block Explorer
-              </Link>{" "}
-              tab.
-            </p>
-          </div>
+      {/* Счётчики */}
+      <div className="flex gap-8 mb-8">
+        <div className="bg-base-100 border border-base-300 rounded-xl px-10 py-6 text-center">
+          <p className="text-sm opacity-70">ЗА</p>
+          <p className="text-4xl font-bold text-success">{votesFor.toString()}</p>
+        </div>
+        <div className="bg-base-100 border border-base-300 rounded-xl px-10 py-6 text-center">
+          <p className="text-sm opacity-70">ПРОТИВ</p>
+          <p className="text-4xl font-bold text-error">{votesAgainst.toString()}</p>
         </div>
       </div>
+
+      {/* Кнопки */}
+      <div className="flex gap-4 mb-6">
+        <button
+          className="btn btn-success btn-lg"
+          disabled={!isConnected || status === "loading"}
+          onClick={() => handleVote(true)}
+        >
+          Голосовать ЗА
+        </button>
+        <button
+          className="btn btn-error btn-lg"
+          disabled={!isConnected || status === "loading"}
+          onClick={() => handleVote(false)}
+        >
+          Голосовать ПРОТИВ
+        </button>
+      </div>
+
+      {/* Статус транзакции */}
+      {status !== "idle" && (
+        <div
+          className={`alert ${
+            status === "loading" ? "alert-info" : status === "success" ? "alert-success" : "alert-error"
+          } max-w-md`}
+        >
+          {status === "loading" && <span className="loading loading-spinner"></span>}
+          <span>{statusMsg}</span>
+        </div>
+      )}
+
+      {!isConnected && <p className="text-sm opacity-70 mt-4">Подключите кошелёк MetaMask, чтобы голосовать.</p>}
     </div>
   );
 };
